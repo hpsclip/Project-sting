@@ -2974,8 +2974,33 @@ function animate(now){requestAnimationFrame(animate);let dt=Math.min((now-prev)/
         trafficSim(fixed);world.step(fixed);if(soft){let J=soft.step(fixed);if(performance.now()<(window.__shieldUntil||0))J=0;if(J>0){onSoftImpact(J);sparks(J)}tripRoll(J)}acc-=fixed}if(soft&&soft.dirty&&softFrame%(perf?4:1)===0)soft.applySkin();if(soft&&soft.msgs.length)showToast(soft.msgs.shift());if(soft&&soft.tornFresh.length){spawnDebris(soft.tornFresh);soft.tornFresh.length=0}if(++softFrame%(perf?12:6)===0){updateDamageStats();updateGlass()}if(currentMap==='highway'&&softFrame%15===0)hwUpdateChunks();sunFollow();impactG*=.97;{const al=Math.min(1,acc/fixed)-1;renderOff.set((chassis.position.x-renderPrev.x)*al,(chassis.position.y-renderPrev.y)*al,(chassis.position.z-renderPrev.z)*al)}updateWheels(dt);stepPuffs(dt);stepSparks(dt);updateRec(dt);if(perf){window.__pdt=(window.__pdt||0)+dt;if((window.__pf=(window.__pf||0)^1)){updateHazards(window.__pdt);updateTraffic(window.__pdt);updateWeather(window.__pdt);window.__pdt=0}}else{updateHazards(dt);updateTraffic(dt);updateWeather(dt)}walkUpdate(dt);walkUI();syncCar();blobUpdate();updateCamera(dt);updateHUD()}else menuTick(dt);if(IS_XBOX_BROWSER||perf)renderer.render(scene,camera);else composer.render()}
 syncCar();
 window.__cpBooted=1;requestAnimationFrame(animate);
-function resize(){camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);renderer.setPixelRatio(pr());composer.setPixelRatio(pr());composer.setSize(innerWidth,innerHeight)}
-addEventListener('resize',resize);
+// Fullscreen-safe resize: update DPR before drawing-buffer dimensions and
+// measure the actual game viewport instead of assuming Xbox Edge has synced
+// innerWidth/innerHeight before its resize event.
+let cpResizeFrame=0;
+function resize(){
+  if(cpResizeFrame)return;
+  cpResizeFrame=requestAnimationFrame(()=>{
+    cpResizeFrame=0;
+    const rect=game.getBoundingClientRect();
+    const w=Math.max(1,Math.round(rect.width||document.documentElement.clientWidth||innerWidth));
+    const h=Math.max(1,Math.round(rect.height||document.documentElement.clientHeight||innerHeight));
+    const ratio=pr();
+    renderer.setPixelRatio(ratio);
+    renderer.setSize(w,h,false);
+    composer.setPixelRatio(ratio);
+    composer.setSize(w,h);
+    camera.aspect=w/h;
+    camera.updateProjectionMatrix();
+  });
+}
+addEventListener('resize',resize,{passive:true});
+addEventListener('orientationchange',resize,{passive:true});
+document.addEventListener('fullscreenchange',resize);
+document.addEventListener('webkitfullscreenchange',resize);
+if(window.visualViewport)visualViewport.addEventListener('resize',resize,{passive:true});
+if(window.ResizeObserver){const cpViewportObserver=new ResizeObserver(resize);cpViewportObserver.observe(game)}
+
 document.getElementById('perfSel').onchange=e=>{setPerf(e.target.value==='1');showToast(perf?'PERFORMANCE MODE ON':'PERFORMANCE MODE OFF')};
 document.getElementById('homePerf').onclick=()=>setPerf(!perf);
 document.getElementById('homeSettings').onclick=()=>document.getElementById('settings').style.display='block';
