@@ -518,6 +518,13 @@ const xboxGL=renderCanvas.getContext('webgl2',{
 if(!xboxGL) throw new Error('Xbox browser did not provide a WebGL 2 context. Close other game tabs, fully restart Edge, then check that graphics acceleration/WebGL is available.');
 const renderer=new THREE.WebGLRenderer({canvas:renderCanvas,context:xboxGL,antialias:false,powerPreference:'low-power'});
 renderer.setPixelRatio(Math.min(devicePixelRatio,IS_XBOX_BROWSER?1:1.7)); renderer.setSize(innerWidth,innerHeight); renderer.shadowMap.enabled=!IS_XBOX_BROWSER; renderer.shadowMap.type=THREE.PCFSoftShadowMap; renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.0; game.appendChild(renderer.domElement);
+const gpuStatus=document.createElement('div');
+gpuStatus.id='cpGpuStatus';
+gpuStatus.style.cssText='position:fixed;inset:0;z-index:99998;display:none;align-items:center;justify-content:center;text-align:center;padding:28px;background:rgba(5,9,14,.94);color:#fff;font:600 16px/1.5 system-ui,sans-serif;white-space:pre-line';
+document.body.appendChild(gpuStatus);
+function gpuMessage(message,visible=true){gpuStatus.textContent=message;gpuStatus.style.display=visible?'flex':'none'}
+renderCanvas.addEventListener('webglcontextlost',e=>{e.preventDefault();gpuMessage('GRAPHICS PAUSED\\n\\nThe Xbox browser temporarily lost its graphics context. CRASHPOINT is waiting for the graphics system to recover. Keep this tab open.',true)});
+renderCanvas.addEventListener('webglcontextrestored',()=>{try{renderer.setPixelRatio(pr());renderer.setSize(innerWidth,innerHeight);camera.updateProjectionMatrix();gpuMessage('GRAPHICS RESTORED',true);setTimeout(()=>gpuMessage('',false),1400)}catch(err){gpuMessage('GRAPHICS RESTARTED\\n\\n'+(err&&err.message?err.message:'Please reload CRASHPOINT.'),true)}});
 const SHADOW_RES=IS_XBOX_BROWSER?512:(navigator.maxTouchPoints>0?2048:4096);
 const hemiLight=new THREE.HemisphereLight(0xdcecff,0x59616a,.8);scene.add(hemiLight);
 const fillLight=new THREE.DirectionalLight(0xdfeaff,.4);fillLight.position.set(25,18,-30);scene.add(fillLight);
@@ -2894,11 +2901,10 @@ const cloudMat=new THREE.MeshBasicMaterial({transparent:true,depthWrite:false,si
 const cloudDome=new THREE.Mesh(new THREE.SphereGeometry(400,48,16,0,Math.PI*2,0,Math.PI/2),cloudMat);cloudDome.frustumCulled=false;cloudDome.renderOrder=-1;scene.add(cloudDome);
 // vignette overlay
 {const v=document.createElement('div');v.id='vig';v.style.cssText='position:fixed;inset:0;pointer-events:none;z-index:2;background:radial-gradient(ellipse at center,#0000 55%,#0000004d 100%)';document.body.appendChild(v)}
-// bloom post-processing (disabled in Performance mode)
-const composer=new EffectComposer(renderer,new THREE.WebGLRenderTarget(innerWidth,innerHeight,{type:IS_XBOX_BROWSER?THREE.UnsignedByteType:THREE.HalfFloatType,samples:IS_XBOX_BROWSER?0:(navigator.maxTouchPoints>0?2:4)}));
+// Xbox renders directly: do not allocate unused post-processing framebuffers or bloom mip targets.
+const composer=IS_XBOX_BROWSER?{setPixelRatio(){},setSize(){},addPass(){},render(){}}:new EffectComposer(renderer,new THREE.WebGLRenderTarget(innerWidth,innerHeight,{type:THREE.HalfFloatType,samples:navigator.maxTouchPoints>0?2:4}));
 composer.setPixelRatio(pr());composer.setSize(innerWidth,innerHeight);
-composer.addPass(new RenderPass(scene,camera));
-const bloomPass=new UnrealBloomPass(new THREE.Vector2(innerWidth,innerHeight),.28,.6,1.0);composer.addPass(bloomPass);composer.addPass(new OutputPass());
+if(!IS_XBOX_BROWSER){composer.addPass(new RenderPass(scene,camera));const bloomPass=new UnrealBloomPass(new THREE.Vector2(innerWidth,innerHeight),.28,.6,1.0);composer.addPass(bloomPass);composer.addPass(new OutputPass())}
 let rsFrame=0,rsDf=-1;
 function realismTick(dt){
   if(++rsFrame%180===0)realismPass();
@@ -2965,7 +2971,7 @@ function animate(now){requestAnimationFrame(animate);let dt=Math.min((now-prev)/
          const pitchT=brakeLoad*Math.min(1,spd/10)*1800;
          const pitchAxis=chassis.quaternion.vmult(new CANNON.Vec3(-1,0,0)); // right = pitch forward
          chassis.torque.x+=pitchAxis.x*pitchT;chassis.torque.y+=pitchAxis.y*pitchT;chassis.torque.z+=pitchAxis.z*pitchT;}
-        trafficSim(fixed);world.step(fixed);if(soft){let J=soft.step(fixed);if(performance.now()<(window.__shieldUntil||0))J=0;if(J>0){onSoftImpact(J);sparks(J)}tripRoll(J)}acc-=fixed}if(soft&&soft.dirty&&softFrame%(perf?4:1)===0)soft.applySkin();if(soft&&soft.msgs.length)showToast(soft.msgs.shift());if(soft&&soft.tornFresh.length){spawnDebris(soft.tornFresh);soft.tornFresh.length=0}if(++softFrame%(perf?12:6)===0){updateDamageStats();updateGlass()}if(currentMap==='highway'&&softFrame%15===0)hwUpdateChunks();sunFollow();impactG*=.97;{const al=Math.min(1,acc/fixed)-1;renderOff.set((chassis.position.x-renderPrev.x)*al,(chassis.position.y-renderPrev.y)*al,(chassis.position.z-renderPrev.z)*al)}updateWheels(dt);stepPuffs(dt);stepSparks(dt);updateRec(dt);if(perf){window.__pdt=(window.__pdt||0)+dt;if((window.__pf=(window.__pf||0)^1)){updateHazards(window.__pdt);updateTraffic(window.__pdt);updateWeather(window.__pdt);window.__pdt=0}}else{updateHazards(dt);updateTraffic(dt);updateWeather(dt)}walkUpdate(dt);walkUI();syncCar();blobUpdate();updateCamera(dt);updateHUD()}else menuTick(dt);if(perf)renderer.render(scene,camera);else composer.render()}
+        trafficSim(fixed);world.step(fixed);if(soft){let J=soft.step(fixed);if(performance.now()<(window.__shieldUntil||0))J=0;if(J>0){onSoftImpact(J);sparks(J)}tripRoll(J)}acc-=fixed}if(soft&&soft.dirty&&softFrame%(perf?4:1)===0)soft.applySkin();if(soft&&soft.msgs.length)showToast(soft.msgs.shift());if(soft&&soft.tornFresh.length){spawnDebris(soft.tornFresh);soft.tornFresh.length=0}if(++softFrame%(perf?12:6)===0){updateDamageStats();updateGlass()}if(currentMap==='highway'&&softFrame%15===0)hwUpdateChunks();sunFollow();impactG*=.97;{const al=Math.min(1,acc/fixed)-1;renderOff.set((chassis.position.x-renderPrev.x)*al,(chassis.position.y-renderPrev.y)*al,(chassis.position.z-renderPrev.z)*al)}updateWheels(dt);stepPuffs(dt);stepSparks(dt);updateRec(dt);if(perf){window.__pdt=(window.__pdt||0)+dt;if((window.__pf=(window.__pf||0)^1)){updateHazards(window.__pdt);updateTraffic(window.__pdt);updateWeather(window.__pdt);window.__pdt=0}}else{updateHazards(dt);updateTraffic(dt);updateWeather(dt)}walkUpdate(dt);walkUI();syncCar();blobUpdate();updateCamera(dt);updateHUD()}else menuTick(dt);if(IS_XBOX_BROWSER||perf)renderer.render(scene,camera);else composer.render()}
 syncCar();
 window.__cpBooted=1;requestAnimationFrame(animate);
 function resize(){camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);renderer.setPixelRatio(pr());composer.setPixelRatio(pr());composer.setSize(innerWidth,innerHeight)}
