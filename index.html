@@ -2292,7 +2292,7 @@ function mpBuildDamageSnapshot(){
 }
 function mpApplyDamageSnapshot(e,m){
   if(!e.modelBody||!Array.isArray(m.meshes))return;const list=[];e.modelBody.traverse(o=>{if(o.isMesh&&o.geometry&&o.geometry.attributes.position)list.push(o)});
-  for(let i=0;i<list.length&&i<m.meshes.length;i++){const o=list[i];if(!o.userData.__mpBase){o.geometry=o.geometry.clone();o.geometry.userData.__mpOwnedGeometry=true;o.userData.__mpBase=Float32Array.from(o.geometry.attributes.position.array)}const a=o.geometry.attributes.position.array;a.set(o.userData.__mpBase);const encoded=m.meshes[i];
+  for(let i=0;i<list.length&&i<m.meshes.length;i++){const o=list[i],encoded=m.meshes[i];if(!o.userData.__mpBase){if(!encoded)continue;o.geometry=o.geometry.clone();o.geometry.userData.__mpOwnedGeometry=true;o.userData.__mpBase=Float32Array.from(o.geometry.attributes.position.array)}const a=o.geometry.attributes.position.array;a.set(o.userData.__mpBase);
     if(encoded)try{const raw=atob(encoded),bytes=new Uint8Array(raw.length);for(let j=0;j<raw.length;j++)bytes[j]=raw.charCodeAt(j);const dv=new DataView(bytes.buffer);for(let off=0;off+9<bytes.length;off+=10){const v=dv.getUint32(off,true),k=v*3;if(k+2>=a.length)continue;a[k]=o.userData.__mpBase[k]+dv.getInt16(off+4,true)/1000;a[k+1]=o.userData.__mpBase[k+1]+dv.getInt16(off+6,true)/1000;a[k+2]=o.userData.__mpBase[k+2]+dv.getInt16(off+8,true)/1000}}catch(err){console.warn('Remote damage snapshot rejected',err)}
     o.geometry.attributes.position.needsUpdate=true;o.geometry.computeVertexNormals()}
 }
