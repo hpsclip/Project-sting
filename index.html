@@ -2438,17 +2438,30 @@ function gpLoop(){
   const dz=v=>{const a=Math.abs(v||0);return a<.16?0:Math.sign(v)*Math.pow((a-.16)/.84,1.35)};
   GP.lx=dz(p.axes[0]);GP.ly=dz(p.axes[1]);GP.rx=dz(p.axes[2]);GP.ry=dz(p.axes[3]);
   const pr=i=>!!(p.buttons[i]&&p.buttons[i].pressed),edge=i=>pr(i)&&!GP.prev[i];
-  // Xbox Edge and some controller/browser combinations expose triggers differently.
-  // Prefer standard Gamepad API trigger buttons, but also accept axis-based triggers.
-  const trigger=(buttonIndex,axisIndex)=>{
-    const b=p.buttons&&p.buttons[buttonIndex];let v=b?Number(b.value)||0:0;
-    if(b&&b.pressed)v=Math.max(v,1);
-    if(v>.02)return Math.max(0,Math.min(1,v));
-    const a=p.axes&&p.axes[axisIndex];
-    if(Number.isFinite(a))return Math.max(0,Math.min(1,a<-.05?(a+1)/2:a));
+  // Read analog triggers across Xbox/Edge Gamepad API layouts.
+  // Standard mapping exposes buttons 6/7; some browsers expose trigger axes instead.
+  const buttonTrigger=i=>{
+    const b=p.buttons&&p.buttons[i];
+    if(!b)return null;
+    const v=Number(b.value);
+    if(Number.isFinite(v)&&v>.005)return Math.max(0,Math.min(1,v));
+    if(b.pressed)return 1;
     return 0;
   };
-  GP.lt=trigger(6,4);GP.rt=trigger(7,5);
+  const blt=buttonTrigger(6),brt=buttonTrigger(7);
+  const a4=p.axes&&p.axes[4],a5=p.axes&&p.axes[5];
+  let alt=0,art=0;
+  if(Number.isFinite(a4)&&Number.isFinite(a5)){
+    // Separate trigger axes: either -1..1 (released at -1) or 0..1.
+    const releasedAtMinusOne=a4<-.2&&a5<-.2;
+    alt=Math.max(0,Math.min(1,releasedAtMinusOne?(a4+1)/2:a4));
+    art=Math.max(0,Math.min(1,releasedAtMinusOne?(a5+1)/2:a5));
+  }else if(Number.isFinite(a4)){
+    // Combined trigger axis: LT is negative, RT is positive, centre is released.
+    alt=Math.max(0,Math.min(1,-a4));
+    art=Math.max(0,Math.min(1,a4));
+  }
+  GP.lt=Math.max(blt||0,alt);GP.rt=Math.max(brt||0,art);
   const T=gpTargets();
   if(T.length){                                   // menus / panels: d-pad or stick moves focus, A presses, B closes panel
     let cur=T.indexOf(document.activeElement);if(cur<0)cur=-1;
