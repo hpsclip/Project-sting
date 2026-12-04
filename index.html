@@ -2261,16 +2261,22 @@ function mpCar(color){
 function mpRefreshVehicleModels(){
   if(!importedCarBody||!importedCarBody.children.length)return;
   for(const e of MP.peers.values()){
-    if(e.modelGroup)e.car.remove(e.modelGroup);
+    // Build each remote vehicle once. Rebuilding all remote models on every join
+    // leaked old geometry buffers and caused Xbox Edge memory exhaustion.
+    if(e.modelReady&&e.modelGroup)continue;
     const group=new THREE.Group(),body=importedCarBody.clone(true),wheels=[];
     body.traverse(o=>{if(o.isMesh&&o.geometry)o.geometry=o.geometry.clone()});
     if(soft&&soft.meshes){const meshes=[];body.traverse(o=>{if(o.isMesh&&o.geometry&&o.geometry.attributes.position)meshes.push(o)});for(let i=0;i<meshes.length&&i<soft.meshes.length;i++){const a=meshes[i].geometry.attributes.position;if(a.array.length===soft.meshes[i].base.length){a.array.set(soft.meshes[i].base);a.needsUpdate=true}}}
     group.add(body);
     for(const src of wheelMeshes){const w=src.clone(true);wheels.push(w);group.add(w)}
-    for(const child of [...e.car.children])if(child!==e.lbl)e.car.remove(child);e.modelGroup=group;e.modelBody=body;e.modelWheels=wheels;e.car.add(group);e.modelReady=true;
+    // Remove and dispose the private fallback-car resources, if still present.
+    for(const child of [...e.car.children])if(child!==e.lbl){
+      e.car.remove(child);
+      if(!e.modelGroup)child.traverse(o=>{if(o.geometry)o.geometry.dispose();if(o.material)for(const m of(Array.isArray(o.material)?o.material:[o.material]))m.dispose()});
+    }
+    e.modelGroup=group;e.modelBody=body;e.modelWheels=wheels;e.car.add(group);e.modelReady=true;
   }
-}
-function mpBytesToB64(bytes){let out='';for(let i=0;i<bytes.length;i+=0x8000)out+=String.fromCharCode.apply(null,bytes.subarray(i,Math.min(i+0x8000,bytes.length)));return btoa(out)}
+}function mpBytesToB64(bytes){let out='';for(let i=0;i<bytes.length;i+=0x8000)out+=String.fromCharCode.apply(null,bytes.subarray(i,Math.min(i+0x8000,bytes.length)));return btoa(out)}
 function mpBuildDamageSnapshot(){
   if(!soft||!soft.ready)return null;const meshes=[];let total=0;
   for(const m of soft.meshes){const a=m.attr.array,b=m.base,V=a.length/3,buf=new ArrayBuffer(V*10),dv=new DataView(buf);let n=0;
@@ -2292,8 +2298,17 @@ function mpAdd(p){if(MP.peers.has(p.id))return MP.peers.get(p.id);
   e.parts=[[1.84,.5,4.4,0,.62,0],[1.52,.46,2.0,0,1.03,-.15]].map(q=>{e.body.addShape(new CANNON.Box(new CANNON.Vec3(q[0]/2,q[1]/2,q[2]/2)),new CANNON.Vec3(q[3],q[4],q[5]));
     return{x:0,y:q[4],z:0,hx:q[0]/2,hy:q[1]/2,hz:q[2]/2,rot:0,c:1,s:0,kind:'remote',margin:.05,body:e.body,vx:0,vy:0,vz:0,ox:q[3],oz:q[5],oy:q[4]}});
   e.fallback=e.car;const w=makeWalker();w.g.visible=false;e.wk=w.g;e.P=w.P;e.lbl=mpLabel(e.name,e.color);e.car.add(e.lbl);MP.peers.set(p.id,e);mpRefreshVehicleModels();mpRender();return e}
-function mpRemove(id){const e=MP.peers.get(id);if(!e)return;if(e.inW){world.removeBody(e.body);e.inW=false}mpPurge();scene.remove(e.car);scene.remove(e.wk);MP.peers.delete(id);mpRender()}
-function mpPurge(){for(let i=softObstacles.length-1;i>=0;i--)if(softObstacles[i].kind==='remote')softObstacles.splice(i,1)}
+function mpRemove(id){
+  const e=MP.peers.get(id);if(!e)return;
+  if(e.inW){world.removeBody(e.body);e.inW=false}
+  mpPurge();scene.remove(e.car);scene.remove(e.wk);
+  // Dispose per-player geometry only; shared wheel geometry/materials stay alive.
+  if(e.modelBody)e.modelBody.traverse(o=>{if(o.isMesh&&o.geometry&&o.geometry.userData.__mpOwnedGeometry)o.geometry.dispose()});
+  if(!e.modelGroup&&e.car)e.car.traverse(o=>{if(o.isMesh){if(o.geometry)o.geometry.dispose();if(o.material)for(const m of(Array.isArray(o.material)?o.material:[o.material]))m.dispose()}});
+  if(e.lbl&&e.lbl.material){if(e.lbl.material.map)e.lbl.material.map.dispose();e.lbl.material.dispose()}
+  if(e.wk)e.wk.traverse(o=>{if(o.isMesh){if(o.geometry)o.geometry.dispose();if(o.material)for(const m of(Array.isArray(o.material)?o.material:[o.material]))m.dispose()}});
+  MP.peers.delete(id);mpRender()
+}function mpPurge(){for(let i=softObstacles.length-1;i>=0;i--)if(softObstacles[i].kind==='remote')softObstacles.splice(i,1)}
 function mpClear(){for(const id of [...MP.peers.keys()])mpRemove(id)}
 const esc=t=>String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 function mpName(){const i=document.getElementById('mpName');let n=(i&&i.value.trim())||'';if(!n){n='Racer'+Math.floor(Math.random()*90+10);if(i)i.value=n}try{localStorage.setItem('cp_mp_name',n)}catch(e){}return n.replace(/[<>&]/g,'').slice(0,16)}
