@@ -2265,7 +2265,7 @@ function mpRefreshVehicleModels(){
     // leaked old geometry buffers and caused Xbox Edge memory exhaustion.
     if(e.modelReady&&e.modelGroup)continue;
     const group=new THREE.Group(),body=importedCarBody.clone(true),wheels=[];
-    body.traverse(o=>{if(o.isMesh&&o.geometry)o.geometry=o.geometry.clone()});
+    body.traverse(o=>{if(o.isMesh&&o.geometry){o.geometry=o.geometry.clone();o.geometry.userData.__mpOwnedGeometry=true}});
     if(soft&&soft.meshes){const meshes=[];body.traverse(o=>{if(o.isMesh&&o.geometry&&o.geometry.attributes.position)meshes.push(o)});for(let i=0;i<meshes.length&&i<soft.meshes.length;i++){const a=meshes[i].geometry.attributes.position;if(a.array.length===soft.meshes[i].base.length){a.array.set(soft.meshes[i].base);a.needsUpdate=true}}}
     group.add(body);
     for(const src of wheelMeshes){const w=src.clone(true);wheels.push(w);group.add(w)}
