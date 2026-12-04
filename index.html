@@ -2243,7 +2243,7 @@ function droneCam(dt){
 
 // ================= MULTIPLAYER: 4-letter code, one file (peer-to-peer via PeerJS) =================
 // Host taps Host game -> gets a 4-letter code. Everyone else taps Join and types it. Needs internet access (for the free PeerJS matchmaking service).
-const MP={peer:null,conn:null,conns:new Map(),nextId:1,id:null,room:null,hostId:null,isHost:false,peers:new Map(),sendT:0,damageT:0,damageSig:'',btn:null,panel:null,msg:'',busy:false,lastSwitch:0};
+const MP={peer:null,conn:null,conns:new Map(),nextId:1,id:null,room:null,hostId:null,isHost:false,peers:new Map(),baseGeometries:null,sendT:0,damageT:0,damageSig:'',btn:null,panel:null,msg:'',busy:false,lastSwitch:0};
 const MAPNAME={test:'Test grounds',highway:'Highway loop',susptest:'Suspension track'},MPCOL=['#ff9a2e','#4dd6ff','#7dff6a','#ff4d8d','#b48cff','#ffe14d','#ff6a3d','#4dffc3'];
 function mpLabel(name,color){const c=document.createElement('canvas');c.width=256;c.height=64;const x=c.getContext('2d');
   x.fillStyle='rgba(10,14,20,.72)';x.fillRect(0,8,256,48);x.fillStyle=color;x.fillRect(0,8,6,48);x.fillStyle='#fff';x.font='600 28px system-ui,Arial';x.textAlign='center';x.textBaseline='middle';x.fillText(name,131,33);
@@ -2264,9 +2264,14 @@ function mpRefreshVehicleModels(){
     // Build each remote vehicle once. Rebuilding all remote models on every join
     // leaked old geometry buffers and caused Xbox Edge memory exhaustion.
     if(e.modelReady&&e.modelGroup)continue;
+    // Cache one undeformed copy of the car geometry for all remote players.
+    // Remote cars share this read-only base until an individual damage packet arrives.
+    if(!MP.baseGeometries){
+      MP.baseGeometries=[];const src=[];importedCarBody.traverse(o=>{if(o.isMesh&&o.geometry&&o.geometry.attributes.position)src.push(o)});
+      for(let i=0;i<src.length;i++){const g=src[i].geometry.clone(),a=g.attributes.position;if(soft&&soft.meshes&&soft.meshes[i]&&a.array.length===soft.meshes[i].base.length){a.array.set(soft.meshes[i].base);a.needsUpdate=true}MP.baseGeometries.push(g)}
+    }
     const group=new THREE.Group(),body=importedCarBody.clone(true),wheels=[];
-    body.traverse(o=>{if(o.isMesh&&o.geometry){o.geometry=o.geometry.clone();o.geometry.userData.__mpOwnedGeometry=true}});
-    if(soft&&soft.meshes){const meshes=[];body.traverse(o=>{if(o.isMesh&&o.geometry&&o.geometry.attributes.position)meshes.push(o)});for(let i=0;i<meshes.length&&i<soft.meshes.length;i++){const a=meshes[i].geometry.attributes.position;if(a.array.length===soft.meshes[i].base.length){a.array.set(soft.meshes[i].base);a.needsUpdate=true}}}
+    let meshIndex=0;body.traverse(o=>{if(o.isMesh&&o.geometry&&o.geometry.attributes.position){const shared=MP.baseGeometries[meshIndex++];if(shared)o.geometry=shared}});
     group.add(body);
     for(const src of wheelMeshes){const w=src.clone(true);wheels.push(w);group.add(w)}
     // Remove and dispose the private fallback-car resources, if still present.
@@ -2287,7 +2292,7 @@ function mpBuildDamageSnapshot(){
 }
 function mpApplyDamageSnapshot(e,m){
   if(!e.modelBody||!Array.isArray(m.meshes))return;const list=[];e.modelBody.traverse(o=>{if(o.isMesh&&o.geometry&&o.geometry.attributes.position)list.push(o)});
-  for(let i=0;i<list.length&&i<m.meshes.length;i++){const o=list[i],a=o.geometry.attributes.position.array;if(!o.userData.__mpBase)o.userData.__mpBase=Float32Array.from(a);a.set(o.userData.__mpBase);const encoded=m.meshes[i];
+  for(let i=0;i<list.length&&i<m.meshes.length;i++){const o=list[i];if(!o.userData.__mpBase){o.geometry=o.geometry.clone();o.geometry.userData.__mpOwnedGeometry=true;o.userData.__mpBase=Float32Array.from(o.geometry.attributes.position.array)}const a=o.geometry.attributes.position.array;a.set(o.userData.__mpBase);const encoded=m.meshes[i];
     if(encoded)try{const raw=atob(encoded),bytes=new Uint8Array(raw.length);for(let j=0;j<raw.length;j++)bytes[j]=raw.charCodeAt(j);const dv=new DataView(bytes.buffer);for(let off=0;off+9<bytes.length;off+=10){const v=dv.getUint32(off,true),k=v*3;if(k+2>=a.length)continue;a[k]=o.userData.__mpBase[k]+dv.getInt16(off+4,true)/1000;a[k+1]=o.userData.__mpBase[k+1]+dv.getInt16(off+6,true)/1000;a[k+2]=o.userData.__mpBase[k+2]+dv.getInt16(off+8,true)/1000}}catch(err){console.warn('Remote damage snapshot rejected',err)}
     o.geometry.attributes.position.needsUpdate=true;o.geometry.computeVertexNormals()}
 }
