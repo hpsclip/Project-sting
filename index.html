@@ -3342,10 +3342,18 @@ document.getElementById('settingsBtn').onclick=()=>document.getElementById('sett
 document.getElementById('closeSettings').onclick=()=>document.getElementById('settings').style.display='none';
 document.getElementById('sensitivity').onchange=e=>sensitivity=Number(e.target.value);
 document.getElementById('quality').onchange=e=>{const q=Number(e.target.value);qMul=q;if(IS_XBOX_BROWSER){qMul=Math.min(qMul,1);window.__xbScale=Math.min(window.__xbCap||.82,Math.max(.78,window.__xbScale||.82));}renderer.setPixelRatio(pr());showToast('GRAPHICS QUALITY UPDATED')};
-document.getElementById('mapSel').onchange=e=>loadMapScreen(e.target.value);
-document.getElementById('startHwyBtn').onclick=()=>{sndInit();loadMapScreen('highway');document.getElementById('overlay').style.display='none';started=true};
+// XBOX: a heavy map is never loaded next to another one in the same page. Switching maps reloads a clean page (fresh GPU context + empty memory)
+// and starts the chosen map automatically. The first heavy map (from the small test ground) still loads in place.
+function xbFresh(name){
+  if(!IS_XBOX_BROWSER||name===currentMap)return false;
+  if(currentMap==='test'&&!window.__stingHeavy){window.__stingHeavy=true;return false}
+  try{sessionStorage.setItem('sting_autostart',name)}catch(_){return false}
+  try{showToast('LOADING A FRESH GAME FOR THIS MAP…')}catch(_){}
+  setTimeout(()=>location.reload(),150);return true}
+document.getElementById('mapSel').onchange=e=>{if(xbFresh(e.target.value))return;loadMapScreen(e.target.value)};
+document.getElementById('startHwyBtn').onclick=()=>{sndInit();if(xbFresh('highway'))return;loadMapScreen('highway');document.getElementById('overlay').style.display='none';started=true};
 document.getElementById('startBtn').onclick=()=>{sndInit();document.getElementById('overlay').style.display='none';started=true;};
-document.getElementById('startCityBtn').onclick=()=>{sndInit();loadMapScreen('city');document.getElementById('overlay').style.display='none';started=true};
+document.getElementById('startCityBtn').onclick=()=>{sndInit();if(xbFresh('city'))return;loadMapScreen('city');document.getElementById('overlay').style.display='none';started=true};
 // Time-of-day skip button
 {const todBtn=document.getElementById('todBtn');const labels=['🌙 Night','🌅 Dawn','🌤 Day','🌇 Dusk'];
 todBtn.onclick=()=>{if(typeof WX!=='undefined'&&WX.i>0){showToast('CLEAR WEATHER TO USE TOD');return}DN.t=(DN.t+0.25)%1;const idx=Math.floor(DN.t*4)%4;todBtn.textContent=labels[idx];showToast(labels[idx].split(' ').slice(1).join(' ').toUpperCase())}}
@@ -5967,7 +5975,15 @@ if(IS_XBOX_BROWSER){try{
   _sp(true);lockUi();
   // re-assert once the settings panel and map load have finished building, in case something re-enabled full quality
   setTimeout(()=>{try{_sp(true);lockUi()}catch(_){}},1500);setTimeout(()=>{try{_sp(true);lockUi()}catch(_){}},6000);
-}catch(e){console.warn('Xbox lock failed',e)}}
+}catch(e){console.warn('Xbox lock failed',e)}
+  try{const n=sessionStorage.getItem('sting_autostart');if(n){sessionStorage.removeItem('sting_autostart');
+    setTimeout(()=>{try{
+      if(n==='highway')document.getElementById('startHwyBtn').click();
+      else if(n==='city')document.getElementById('startCityBtn').click();
+      else if(n==='test')document.getElementById('startBtn').click();
+      else{const sel=document.getElementById('mapSel');if(sel)sel.value=n;loadMapScreen(n);document.getElementById('overlay').style.display='none';started=true}
+    }catch(e){console.warn('autostart failed',e)}},900)}}catch(_){}
+}
 
 window.__setPerf=function(on){setPerf(!!on);try{showToast(on?'PERFORMANCE MODE ON':'PERFORMANCE MODE OFF')}catch(_){}};window.__isPerf=function(){return perf};
 /*STING_TILES*/
